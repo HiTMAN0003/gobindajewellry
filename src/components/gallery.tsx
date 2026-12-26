@@ -28,11 +28,24 @@ const BATCH_SIZE = 14;
 type Props = Pick<Storefront, "items" | "categories" | "categoryIcons" | "categoryShown"> & {
   onOpen: (item: Jewellery) => void;
 };
+// Reserve the uploaded photo's proportions before its thumbnail arrives.
+// Bundled previews are padded for transport. Display the original crop.
+function photoRatio(src = "") {
+  const params = new URLSearchParams(src.split("?")[1] ?? "");
+  const w = Number(params.get("w"));
+  const h = Number(params.get("h"));
+  if (w > 0 && h > 0 && Number.isFinite(w / h)) return w / h;
+  if (/^\/images\/(gold|silver)-/.test(src)) {
+    return /-(ring|bali|jhumkas)\.jpg$/.test(src) ? 1 : 3 / 4;
+  }
+}
+
 const Card = memo(function Card({
   item,
   onOpen,
   immediate,
 }: Pick<Props, "onOpen"> & { item: Jewellery; immediate: boolean }) {
+  const ratio = photoRatio(item.images[0]);
   const ref = useRef<HTMLButtonElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -56,10 +69,14 @@ const Card = memo(function Card({
   }, [immediate, near]);
   return (
     <button type="button" onClick={() => onOpen(item)} className="jewel-card" ref={ref}>
-      <span className="cover">{(immediate || near) && <Cover item={item} />}</span>
-      <span className="piece-title">{item.name}</span>
-      <span className="piece-info">
-        {item.metal === "gold" ? "Gold" : "Silver"} · {item.cat}
+      <span className="cover" style={{ aspectRatio: ratio }}>
+        {(immediate || near) && <Cover item={item} />}
+      </span>
+      <span className="piece-caption">
+        <span className="piece-info">
+          {item.metal === "gold" ? "Gold" : "Silver"} · {item.cat}
+        </span>
+        <span className="piece-title">{item.name}</span>
       </span>
     </button>
   );
@@ -111,6 +128,17 @@ export const Gallery = memo(function Gallery({
     () => (hasQuery ? pool.items : browsingOrder(pool.items)),
     [pool, hasQuery],
   );
+  // Appending a batch keeps earlier cards in place, including the focused card.
+  const columns = useMemo(() => {
+    const lanes: { item: Jewellery; immediate: boolean }[][] = [[], []];
+    const heights = [0, 0];
+    results.slice(0, count).forEach((item, i) => {
+      const side = heights[0] <= heights[1] ? 0 : 1;
+      lanes[side].push({ item, immediate: i < 4 });
+      heights[side] += 1 / (photoRatio(item.images[0]) ?? 0.8);
+    });
+    return lanes;
+  }, [results, count]);
   const suggestions = hasQuery && suggestOpen ? results.slice(0, 6) : [];
   const open = suggestions.length > 0;
   const hasFilters = hasQuery || audience !== "all" || metal !== "all" || Boolean(active);
@@ -339,9 +367,13 @@ export const Gallery = memo(function Gallery({
           </div>
           {total ? (
             <div className="gallery-board">
-              <div className="gallery-grid">
-                {results.slice(0, count).map((item, i) => (
-                  <Card item={item} key={item.id} immediate={i < 4} onOpen={onOpen} />
+              <div className="gallery-grid gallery-masonry">
+                {columns.map((column, side) => (
+                  <div className="gallery-column" key={side}>
+                    {column.map(({ item, immediate }) => (
+                      <Card item={item} key={item.id} immediate={immediate} onOpen={onOpen} />
+                    ))}
+                  </div>
                 ))}
               </div>
               {count < total && (
