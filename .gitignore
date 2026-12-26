@@ -4,3 +4,8 @@ node_modules/
 .env
 .env.*
 .vercel/
+public/images/previews/
+.nitro/
+.output/
+dist/
+.tanstack/

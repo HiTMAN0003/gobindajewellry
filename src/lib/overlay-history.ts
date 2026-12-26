@@ -13,7 +13,9 @@ function bump(state: Record<string, unknown>) {
   return state;
 }
 
-export function readPieceEntry(state: unknown = typeof history !== "undefined" ? history.state : null): PieceEntry | null {
+export function readPieceEntry(
+  state: unknown = typeof history !== "undefined" ? history.state : null,
+): PieceEntry | null {
   if (!state || typeof state !== "object" || !(PIECE in state)) return null;
   const raw = (state as Record<string, unknown>)[PIECE];
   if (!raw || typeof raw !== "object") return null;
@@ -28,8 +30,12 @@ export function readPieceEntry(state: unknown = typeof history !== "undefined" ?
   };
 }
 
-export function readMenuEntry(state: unknown = typeof history !== "undefined" ? history.state : null) {
-  return Boolean(state && typeof state === "object" && (state as Record<string, unknown>)[MENU] === true);
+export function readMenuEntry(
+  state: unknown = typeof history !== "undefined" ? history.state : null,
+) {
+  return Boolean(
+    state && typeof state === "object" && (state as Record<string, unknown>)[MENU] === true,
+  );
 }
 
 function currentHref() {
@@ -95,4 +101,15 @@ export function retreatOverlay(depth: number) {
   const steps = Math.max(1, Math.floor(depth));
   if (steps === 1) window.history.back();
   else window.history.go(-steps);
+}
+
+const VIEWER = "__gobindaImageViewer";
+export function readViewerEntry() {
+  return typeof history !== "undefined" && Boolean(history.state?.[VIEWER]);
+}
+export function pushViewerEntry() {
+  if (!readPieceEntry() || readViewerEntry()) return;
+  const state = bump(cloneState(window.history.state));
+  state[VIEWER] = true;
+  window.history.pushState(state, "", currentHref());
 }

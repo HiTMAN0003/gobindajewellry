@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build:check",
+  "git": { "deploymentEnabled": { "perf/storefront-20261226": false } }
+}

@@ -17,73 +17,8 @@ function fit(w: number, h: number, max: number) {
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }
 
-async function fileToDataUrl(file: File): Promise<string> {
-  if (typeof createImageBitmap === "function") {
-    try {
-      const bmp = await createImageBitmap(file);
-      const srcW = bmp.width;
-      const srcH = bmp.height;
-      const a = fit(srcW, srcH, 1200);
-      let url = canvasToJpeg(bmp, a.width, a.height, 0.72);
-      bmp.close();
-      if (url.length > 1_600_000) {
-        const bmp2 = await createImageBitmap(file);
-        const b = fit(srcW, srcH, 900);
-        url = canvasToJpeg(bmp2, b.width, b.height, 0.55);
-        bmp2.close();
-      }
-      return url;
-    } catch {
-      /* fall through */
-    }
-  }
-  const objectUrl = URL.createObjectURL(file);
+function makeThumb(source: CanvasImageSource, width: number, height: number) {
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("Could not open that photo. Try JPEG or PNG."));
-      el.src = objectUrl;
-    });
-    const a = fit(img.naturalWidth || img.width, img.naturalHeight || img.height, 1200);
-    return canvasToJpeg(img, a.width, a.height, 0.72);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-async function fileToWebpThumb(file: File): Promise<{ dataUrl: string; width: number; height: number } | undefined> {
-  let source: CanvasImageSource;
-  let width = 0;
-  let height = 0;
-  let bitmap: ImageBitmap | undefined;
-  let objectUrl: string | undefined;
-
-  try {
-    if (typeof createImageBitmap === "function") {
-      try {
-        bitmap = await createImageBitmap(file);
-        source = bitmap;
-        width = bitmap.width;
-        height = bitmap.height;
-      } catch {
-        bitmap = undefined;
-      }
-    }
-
-    if (!bitmap) {
-      objectUrl = URL.createObjectURL(file);
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error("Could not open photo."));
-        el.src = objectUrl!;
-      });
-      source = img;
-      width = img.naturalWidth || img.width;
-      height = img.naturalHeight || img.height;
-    }
-
     const size = fit(width, height, 480);
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
@@ -93,7 +28,7 @@ async function fileToWebpThumb(file: File): Promise<{ dataUrl: string; width: nu
 
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, size.width, size.height);
-    ctx.drawImage(source!, 0, 0, size.width, size.height);
+    ctx.drawImage(source, 0, 0, size.width, size.height);
 
     const result = canvas.toDataURL("image/webp", 0.68);
     if (!result.startsWith("data:image/webp;base64,") || result.length > 600_000) {
@@ -102,6 +37,32 @@ async function fileToWebpThumb(file: File): Promise<{ dataUrl: string; width: nu
     return { dataUrl: result, width: size.width, height: size.height };
   } catch {
     return undefined;
+  }
+}
+
+async function encodePhoto(file: File) {
+  const bitmap =
+    typeof createImageBitmap === "function"
+      ? await createImageBitmap(file).catch(() => null)
+      : null;
+  const objectUrl = bitmap ? undefined : URL.createObjectURL(file);
+  try {
+    const source =
+      bitmap ??
+      (await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Could not open that photo. Try JPEG or PNG."));
+        el.src = objectUrl!;
+      }));
+    const { width, height } = source;
+    const a = fit(width, height, 1200);
+    let dataUrl = canvasToJpeg(source, a.width, a.height, 0.72);
+    if (dataUrl.length > 1_600_000) {
+      const b = fit(width, height, 900);
+      dataUrl = canvasToJpeg(source, b.width, b.height, 0.55);
+    }
+    return { dataUrl, thumb: makeThumb(source, width, height) };
   } finally {
     bitmap?.close();
     if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -112,20 +73,16 @@ export async function uploadStudioPhoto(file: File, includeDimensions = false): 
   if (file.type && !file.type.startsWith("image/")) {
     throw new Error("Please choose a photo.");
   }
-  const [dataUrl, thumb] = await Promise.all([
-    fileToDataUrl(file),
-    fileToWebpThumb(file),
-  ]);
+  const { dataUrl, thumb } = await encodePhoto(file);
   if (!dataUrl.startsWith("data:image/")) throw new Error("Could not read that photo.");
   const saved = await saveMedia({ data: { dataUrl, thumbDataUrl: thumb?.dataUrl } });
   if (!saved?.url) throw new Error("Could not store that photo.");
-  return includeDimensions && thumb
-    ? `${saved.url}?w=${thumb.width}&h=${thumb.height}`
-    : saved.url;
+  return includeDimensions && thumb ? `${saved.url}?w=${thumb.width}&h=${thumb.height}` : saved.url;
 }
 
 export async function uploadStudioIcon(file: File): Promise<string> {
-  if (file.type && !file.type.startsWith("image/")) throw new Error("Please choose a PNG or photo.");
+  if (file.type && !file.type.startsWith("image/"))
+    throw new Error("Please choose a PNG or photo.");
   if (file.size > 1_400_000) throw new Error("That image is too large. Use a smaller PNG.");
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

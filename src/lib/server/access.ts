@@ -3,7 +3,6 @@ import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { StudioInvite, StudioMember } from "@/lib/types";
-import { ensureHouse } from "./house";
 
 export const OWNER_EMAIL = "pavitrasanatan@gmail.com";
 
@@ -16,10 +15,9 @@ export class ForbiddenError extends Error {
 
 async function userEmail(userId: string): Promise<string> {
   const sql = await getSql();
-  const rows = await sql.query<{ email: string }>(
-    `select email from "user" where id = $1`,
-    [userId],
-  );
+  const rows = await sql.query<{ email: string }>(`select email from "user" where id = $1`, [
+    userId,
+  ]);
   return (rows[0]?.email ?? "").toLowerCase();
 }
 
@@ -31,21 +29,21 @@ async function listPeople(): Promise<{ members: StudioMember[]; invites: StudioI
   const invitesPromise = sql.query<StudioInvite>(
     `select email, created_at as "createdAt" from studio_invites order by created_at desc`,
   );
-  const [members, invites] = await Promise.all([membersPromise, invitesPromise]); return { members, invites };
+  const [members, invites] = await Promise.all([membersPromise, invitesPromise]);
+  return { members, invites };
 }
 
 export async function requireStudio(userId: string): Promise<{
   email: string;
   role: string;
 }> {
-  await ensureHouse();
   const sql = await getSql();
   const email = await userEmail(userId);
 
   if (email === OWNER_EMAIL) {
     await sql.query(
       `insert into studio_members (user_id, email, role) values ($1, $2, 'owner')
-       on conflict (user_id) do update set email = excluded.email, role = 'owner'`,
+       on conflict (user_id) do update set email = excluded.email, role = 'owner' where studio_members.email is distinct from excluded.email or studio_members.role <> 'owner'`,
       [userId, email],
     );
     await sql.query(
@@ -122,7 +120,8 @@ export const removeStudioMember = createServerFn({ method: "POST" })
       [data.userId],
     );
     if (!target[0]) throw new Error("User not found.");
-    if (target[0].email.toLowerCase() === OWNER_EMAIL) throw new Error("The house admin cannot be removed.");
+    if (target[0].email.toLowerCase() === OWNER_EMAIL)
+      throw new Error("The house admin cannot be removed.");
     await sql.query(`delete from studio_members where user_id = $1`, [data.userId]);
     return listPeople();
   });
@@ -134,6 +133,8 @@ export const revokeStudioInvite = createServerFn({ method: "POST" })
     const access = await requireStudio(context.userId);
     if (access.role !== "owner") throw new Error("Only the admin can remove invites.");
     const sql = await getSql();
-    await sql.query(`delete from studio_invites where lower(email) = $1`, [data.email.toLowerCase()]);
+    await sql.query(`delete from studio_invites where lower(email) = $1`, [
+      data.email.toLowerCase(),
+    ]);
     return listPeople();
   });

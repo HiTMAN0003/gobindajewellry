@@ -1,3 +1,4 @@
+import { thumbnailUrl } from "@/lib/images";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -6,7 +7,7 @@ import { UserButton } from "@/lib/auth/gates";
 
 import { getBearerToken } from "@/lib/auth/client";
 import { getStudioSession, inviteStudio, removeStudioMember, revokeStudioInvite } from "@/lib/server/access";
-import { createCategory, deleteCategory, deleteJewellery, getStudioJewellery, getStudioRecentJewellery, getStudioOverview, getStorefront, renameCategory, saveJewellery, saveMetalRates, saveSettings, setCategoryIcon, setCategoryShown, reorderCategories } from "@/lib/server/store";
+import { createCategory, deleteCategory, deleteJewellery, getStudioJewellery, getStudioRecentJewellery, getStudioOverview, renameCategory, saveJewellery, saveMetalRates, saveSettings, setCategoryIcon, setCategoryShown, reorderCategories } from "@/lib/server/store";
 import { uploadStudioIcon, uploadStudioPhoto } from "@/lib/upload-image";
 import { AUDIENCES, CATEGORIES, audiencesOf, categoriesOf, type Audience, type Jewellery, type MetalRates, type StoreSettings, type StudioInvite, type StudioMember } from "@/lib/types";
 import { formatUpdated } from "@/lib/format";
@@ -14,6 +15,7 @@ import { HouseMark } from "@/components/mark";
 import { cn } from "@/lib/utils";
 
 export function AdminStudio() {
+  const [revision, setRevision] = useState(0);
   const [forbidden, setForbidden] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [storeReady, setStoreReady] = useState(false);
@@ -110,11 +112,13 @@ export function AdminStudio() {
             <UserButton compact />
           </div>
         </header>
-        <div className="wrap mt-10 grid gap-4" aria-busy="true" aria-live="polite">
+        <div className="wrap mt-10 grid gap-4" aria-busy={!loadError} aria-live="polite">
           <p className="text-sm text-ivory-dim" role={loadError ? "alert" : "status"}>{loadError ? `Could not load studio data: ${loadError}. Refresh to try again.` : "Loading studio data…"}</p>
+          {loadError ? <button className="btn btn-outline" onClick={() => window.location.reload()}>Try again</button> : <>
           <div className="surface h-24 animate-pulse" />
           <div className="surface h-48 animate-pulse" />
           <div className="surface h-64 animate-pulse" />
+          </>}
         </div>
       </main>
     );
@@ -138,7 +142,7 @@ export function AdminStudio() {
           <UserButton compact />
         </div>
       </header>
-      <div className="wrap mt-10 grid gap-8">
+      <div key={revision} className="wrap mt-10 grid gap-8">
         <RatesForm rates={rates} onSaved={setRates} />
         <SettingsForm settings={settings} onSaved={setSettings} />
         <CategoryStudio
@@ -150,6 +154,7 @@ export function AdminStudio() {
           onSaved={(next) => {
             setCategories(next.categories);
             setItems(next.items);
+            setRecentItems(recentPieces(next.items));
             setItemsLoaded(true);
             setCategoryIcons(next.categoryIcons);
             setCategoryShown(next.categoryShown);
@@ -164,17 +169,18 @@ export function AdminStudio() {
           onLoadItems={loadItems}
           itemsLoading={itemsLoading}
           itemsError={itemsError}
-          onSaved={(nextItems) => { setItems(nextItems); setItemsLoaded(true); }}
+          onSaved={(nextItems) => { setItems(nextItems); setRecentItems(recentPieces(nextItems)); setItemsLoaded(true); }}
           onItemSaved={(savedItem) => {
             setRecentItems((current) => {
               const next = [...current.filter((item) => item.id !== savedItem.id), savedItem];
-              return next.sort((a, b) => pieceRecency(b.id) - pieceRecency(a.id) || b.sortOrder - a.sortOrder).slice(0, 4);
+              return recentPieces(next);
             });
             if (itemsLoaded) setItems((current) => [...current.filter((item) => item.id !== savedItem.id), savedItem]);
           }}
           onCategoriesSaved={(next) => {
             setCategories(next.categories);
             setItems(next.items);
+            setRecentItems(recentPieces(next.items));
             setItemsLoaded(true);
             if (next.categoryIcons) setCategoryIcons(next.categoryIcons);
             if (next.categoryShown) setCategoryShown(next.categoryShown);
@@ -183,6 +189,10 @@ export function AdminStudio() {
         <BackupPanel
           onRestored={(store) => {
             setItems(store.items);
+            setRevision((value) => value + 1);
+            setRecentItems(recentPieces(store.items));
+            setRecentError(null);
+            setItemsError(null);
             setItemsLoaded(true);
             setRates(store.rates);
             setSettings(store.settings);
@@ -205,6 +215,10 @@ export function AdminStudio() {
       </div>
     </main>
   );
+}
+
+function recentPieces(items: Jewellery[]) {
+  return items.slice().sort((a, b) => pieceRecency(b.id) - pieceRecency(a.id) || b.sortOrder - a.sortOrder).slice(0, 4);
 }
 
 function RatesForm({ rates, onSaved }: { rates: MetalRates; onSaved: (r: MetalRates) => void }) {
@@ -311,29 +325,16 @@ function SettingsForm({ settings, onSaved }: { settings: StoreSettings; onSaved:
           <PhotoStrip
             images={heroes}
             addLabel="Add banner photo"
-            onAdd={async (url) => {
-              const next = [...heroes, url].slice(0, 8);
-              setHeroes(next);
-              try {
-                await persist({ heroImages: next });
-                toast.success("Banner photo saved");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not save banner");
-              }
+            onBusyChange={setBusy}
+            onAdd={async (urls) => {
+              await persist({ heroImages: [...heroes, ...urls].slice(0, 8) });
             }}
+            onReorder={async (next) => { await persist({ heroImages: next }); }}
             onRemove={async (src) => {
               const next = heroes.filter((x) => x !== src);
-              if (!next.length) {
-                toast.error("Keep at least one banner photo");
-                return;
-              }
-              setHeroes(next);
-              try {
-                await persist({ heroImages: next });
-                toast.success("Banner updated");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not save banner");
-              }
+              if (!next.length) throw new Error("Keep at least one banner photo");
+              await persist({ heroImages: next });
+              toast.success("Banner updated");
             }}
           />
         </div>
@@ -1074,9 +1075,13 @@ function JewelleryForm({
 
   async function removePiece(it: Jewellery) {
     if (!confirm(`Remove ${it.name}?`)) return;
-    onSaved(await deleteJewellery({ data: { id: it.id } }));
-    setPicked(null);
-    toast.success("Piece removed");
+    try {
+      onSaved(await deleteJewellery({ data: { id: it.id } }));
+      setPicked(null);
+      toast.success("Piece removed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove piece");
+    }
   }
 
   function Tile({ it }: { it: Jewellery }) {
@@ -1090,7 +1095,7 @@ function JewelleryForm({
           aria-label={it.name}
         >
           {it.images[0] ? (
-            <img src={it.images[0]} alt={it.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+            <img src={thumbnailUrl(it.images[0])} alt={it.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
           ) : (
             <span className="grid h-full place-items-center font-display text-[0.65rem] tracking-label text-gold">GOBINDA</span>
           )}
@@ -1116,7 +1121,7 @@ function JewelleryForm({
         </div>
         {recentLoading ? <p className="mt-4 text-sm text-ivory-dim" role="status">Loading recent jewellery…</p> :
           recentError ? <p className="mt-4 text-sm text-ivory-dim" role="alert">Could not load recent jewellery: {recentError}</p> :
-          recentItems.length ? <div className="mt-5 grid grid-cols-4 gap-2">{recentItems.slice(0, 4).map((it) => <Tile key={it.id} it={it} />)}</div> :
+          recentItems.length ? <div className="mt-5 grid grid-cols-3 gap-2 sm:grid-cols-4">{recentItems.slice(0, 4).map((it) => <Tile key={it.id} it={it} />)}</div> :
           <p className="mt-4 text-sm text-ivory-dim">No jewellery uploaded yet.</p>}
 
 
@@ -1143,7 +1148,7 @@ function JewelleryForm({
                   }
                 }}
               >
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {head.map((it) => <Tile key={it.id} it={it} />)}
                 </div>
                 {remaining > 0 ? (
@@ -1220,7 +1225,7 @@ function JewelleryForm({
             images={images}
             addLabel="Upload jewellery photo"
             includeDimensions
-            onAdd={(url) => setImages((prev) => [...prev, url].slice(0, 8))}
+            onAdd={(urls) => setImages((prev) => [...prev, ...urls].slice(0, 8))}
             onRemove={(src) => setImages((prev) => prev.filter((x) => x !== src))}
             onReorder={setImages}
             onBusyChange={setUploadingImages}
@@ -1326,8 +1331,13 @@ function BackupPanel({ onRestored }: { onRestored: (store: { items: Jewellery[];
       if (!finishRes.ok) throw new Error((await finishRes.text()) || "Could not restore backup.");
 
       uploadId = "";
-      const store = await getStorefront();
-      onRestored(store);
+      try {
+        const [overview, items] = await Promise.all([getStudioOverview(), getStudioJewellery()]);
+        onRestored({ ...overview, items });
+      } catch {
+        toast.error("Backup restored. Reload the studio to see your changes.");
+        return;
+      }
       toast.success("Backup restored");
     } catch (err) {
       if (uploadId) {
@@ -1485,9 +1495,9 @@ function PhotoStrip({
   images: string[];
   addLabel: string;
   includeDimensions?: boolean;
-  onAdd: (url: string) => void | Promise<void>;
+  onAdd: (urls: string[]) => void | Promise<void>;
   onRemove: (src: string) => void | Promise<void>;
-  onReorder?: (next: string[]) => void;
+  onReorder: (next: string[]) => void | Promise<void>;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -1531,8 +1541,9 @@ function PhotoStrip({
         }
       };
       await Promise.all(Array.from({ length: Math.min(2, chosen.length) }, () => worker()));
-      for (const url of results) if (url) await onAdd(url);
-      const uploaded = results.filter(Boolean).length;
+      const accepted = results.filter((url): url is string => !!url);
+      const uploaded = accepted.length;
+      if (uploaded) await onAdd(accepted);
       if (uploaded) setSelected(images.length + uploaded - 1);
       if (failures.length) {
         toast.error(`${failures.length} photo(s) failed. Re-select those photos to retry.`);
@@ -1548,13 +1559,27 @@ function PhotoStrip({
     }
   }
 
+  async function changePhotos(change: () => void | Promise<void>, position: number) {
+    if (busy) return;
+    setBusy(true);
+    onBusyChange?.(true);
+    try {
+      await change();
+      setSelected(position);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update photos");
+    } finally {
+      setBusy(false);
+      onBusyChange?.(false);
+    }
+  }
+
   function movePhoto(from: number, to: number) {
     if (to < 0 || to >= images.length || from === to) return;
     const next = [...images];
     const [photo] = next.splice(from, 1);
     next.splice(to, 0, photo);
-    void onRemove("__reorder__");
-    setSelected(to);
+    void changePhotos(() => onReorder(next), to);
   }
 
   return (
@@ -1577,10 +1602,8 @@ function PhotoStrip({
           <button
             type="button"
             className="absolute right-3 top-3 rounded-full bg-ink/80 p-2 text-ivory"
-            onClick={() => {
-              void onRemove(images[selected]);
-              setSelected(0);
-            }}
+            disabled={busy}
+            onClick={() => void changePhotos(() => onRemove(images[Math.min(selected, images.length - 1)]), 0)}
             aria-label="Remove selected photo"
           >
             <Trash2 className="size-4" />
@@ -1599,17 +1622,14 @@ function PhotoStrip({
         {images.map((src, index) => (
           <div
             key={`${src}-${index}`}
-            draggable
+            draggable={!busy}
+            onDragEnd={() => setDragged(null)}
             onDragStart={() => setDragged(index)}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
               if (dragged === null || dragged === index) return;
-              const next = [...images];
-              const [photo] = next.splice(dragged, 1);
-              next.splice(index, 0, photo);
-              onReorder?.(next);
-              setSelected(index);
+              movePhoto(dragged, index);
               setDragged(null);
             }}
             className="relative"
@@ -1620,7 +1640,7 @@ function PhotoStrip({
               className={`size-[4.5rem] overflow-hidden rounded-lg border-2 ${selected === index ? "border-gold" : "border-hair"}`}
               aria-label={`Select photo ${index + 1}`}
             >
-              <img src={src} alt="" className="h-full w-full object-cover" />
+              <img src={thumbnailUrl(src)} alt="" className="h-full w-full object-cover" />
             </button>
             <span className="absolute bottom-1 left-1 rounded bg-ink/80 px-1.5 text-[0.6rem] text-ivory">
               {index + 1}
@@ -1629,27 +1649,20 @@ function PhotoStrip({
               <span className="absolute -top-1 -right-1 rounded bg-gold px-1.5 text-[0.55rem] text-ink">Cover</span>
             ) : null}
             <div className="mt-1 flex justify-center gap-1">
-              <button type="button" className="text-xs text-ivory-dim disabled:opacity-30" disabled={index === 0} onClick={() => {
-                const next = [...images];
-                [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                onReorder?.(next);
-                setSelected(index - 1);
-              }}>←</button>
-              <button type="button" className="text-xs text-ivory-dim disabled:opacity-30" disabled={index === images.length - 1} onClick={() => {
-                const next = [...images];
-                [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                onReorder?.(next);
-                setSelected(index + 1);
-              }}>→</button>
+              <button type="button" className="size-9 text-ivory-dim disabled:opacity-30" disabled={busy || index === 0}
+                aria-label={`Move photo ${index + 1} earlier`} onClick={() => movePhoto(index, index - 1)}>←</button>
+              <button type="button" className="size-9 text-ivory-dim disabled:opacity-30" disabled={busy || index === images.length - 1}
+                aria-label={`Move photo ${index + 1} later`} onClick={() => movePhoto(index, index + 1)}>→</button>
             </div>
           </div>
         ))}
         {images.length < 8 ? (
           <label className="grid size-[4.5rem] cursor-pointer place-items-center rounded-lg border border-dashed border-hair text-ivory-dim">
             <span className="text-2xl">{busy ? "…" : "+"}</span>
-            <span className="text-[0.6rem]">{busy ? "Uploading" : "Add photos"}</span>
+            <span className="text-[0.6rem]">{busy ? "Working…" : addLabel}</span>
             <input
               type="file"
+              aria-label={addLabel}
               multiple
               accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
               className="hidden"

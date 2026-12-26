@@ -1,3 +1,5 @@
+import { useModal } from "./use-modal";
+import { thumbnailUrl } from "@/lib/images";
 import { useRef, useState, type PointerEvent } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
@@ -6,16 +8,11 @@ type Props = {
   index: number;
   name: string;
   onIndex: (index: number) => void;
-  onClose: () => void; };
-
-function thumbnailUrl(src: string) {
-  if (!src.startsWith("/api/media/")) return src;
-  return src + (src.includes("?") ? "&" : "?") + "size=thumb";
-}
-
-
+  onClose: () => void;
+};
 
 export function ImageOnlyViewer({ images, index, name, onIndex, onClose }: Props) {
+  const dialog = useModal();
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const start = useRef({ x: 0, y: 0, distance: 0, scale: 1 });
   const [scale, setScale] = useState(1);
@@ -95,17 +92,46 @@ export function ImageOnlyViewer({ images, index, name, onIndex, onClose }: Props
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex flex-col bg-black text-white"
+    <dialog
+      ref={dialog}
+      className="fullscreen image-only flex flex-col bg-black text-white"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
+          change(e.key === "ArrowLeft" ? -1 : 1);
+        }
+      }}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onPointerCancel={(e) => e.stopPropagation()}
-      role="dialog" aria-modal="true" aria-label={`${name} product images`}>
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${name} product images`}
+    >
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
-        <span className="text-sm font-medium">{index + 1} / {images.length}</span>
-        <button type="button" onClick={onClose} aria-label="Close image viewer" className="grid size-11 place-items-center">
+        <span className="text-sm font-medium">
+          {index + 1} / {images.length}
+        </span>
+        <button
+          type="button"
+          className="px-3 py-3 text-sm"
+          onClick={() => (scale > 1 ? resetZoom() : setScale(2.5))}
+        >
+          {scale > 1 ? "Reset zoom" : "Zoom in"}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close image viewer"
+          className="grid size-11 place-items-center"
+        >
           <X className="size-7" />
         </button>
       </div>
@@ -113,10 +139,20 @@ export function ImageOnlyViewer({ images, index, name, onIndex, onClose }: Props
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {images.length > 1 && (
           <>
-            <button type="button" aria-label="Previous image" onClick={() => change(-1)} className="absolute left-2 z-10 grid size-10 place-items-center rounded-full bg-white/15">
+            <button
+              type="button"
+              aria-label="Previous image"
+              onClick={() => change(-1)}
+              className="absolute left-2 z-10 grid size-10 place-items-center rounded-full bg-white/15"
+            >
               <ChevronLeft className="size-6" />
             </button>
-            <button type="button" aria-label="Next image" onClick={() => change(1)} className="absolute right-2 z-10 grid size-10 place-items-center rounded-full bg-white/15">
+            <button
+              type="button"
+              aria-label="Next image"
+              onClick={() => change(1)}
+              className="absolute right-2 z-10 grid size-10 place-items-center rounded-full bg-white/15"
+            >
               <ChevronRight className="size-6" />
             </button>
           </>
@@ -147,7 +183,10 @@ export function ImageOnlyViewer({ images, index, name, onIndex, onClose }: Props
       </div>
 
       {images.length > 1 && (
-        <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-3" style={{ scrollbarWidth: "thin" }}>
+        <div
+          className="flex shrink-0 gap-2 overflow-x-auto px-3 py-3"
+          style={{ scrollbarWidth: "thin" }}
+        >
           {images.map((src, i) => (
             <button
               key={`${i}-${src}`}
@@ -160,11 +199,17 @@ export function ImageOnlyViewer({ images, index, name, onIndex, onClose }: Props
               }}
               className={`h-16 w-16 shrink-0 overflow-hidden rounded border-2 ${i === index ? "border-white" : "border-white/25 opacity-65"}`}
             >
-              <img src={thumbnailUrl(src)} alt="" loading={i === index ? "eager" : "lazy"} decoding="async" className="h-full w-full object-cover" />
+              <img
+                src={thumbnailUrl(src)}
+                alt=""
+                loading={i === index ? "eager" : "lazy"}
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
             </button>
           ))}
         </div>
       )}
-    </div>
+    </dialog>
   );
 }
