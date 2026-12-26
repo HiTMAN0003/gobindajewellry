@@ -2,7 +2,7 @@
 
 A jewellery storefront for browsing Gobinda Jewellers' gold and silver collection, viewing current metal rates, and contacting the store.
 
-**Live site:** [gobindajewellry.vercel.app](https://gobindajewellry.vercel.app)
+[Live store](https://www.gobindajewels.in/) · [Vercel alias](https://gobindajewellry.vercel.app) · [Storefront audit and measurements](docs/storefront-audit.md)
 
 ## Storefront features
 
@@ -25,10 +25,10 @@ A jewellery storefront for browsing Gobinda Jewellers' gold and silver collectio
 
 ## Run locally
 
-Requirements: Node.js 22 or newer and npm.
+Use Node.js 24 and npm. Leave `DATABASE_URL` unset for the in-memory local preview.
 
 ~~~sh
-npm install
+npm ci
 npm run dev
 ~~~
 
@@ -37,11 +37,15 @@ The development server starts at [http://localhost:8080](http://localhost:8080).
 ## Common commands
 
 ~~~sh
+npm run build:check # Build without applying migrations
 npm run build       # Build the app and run database migrations
 npm run preview     # Preview the production build
 npm run typecheck   # Check TypeScript types
 npm run lint        # Run ESLint
 npm test            # Run the test suite
+npm run test:browser # Check a local preview on port 8081
+npm run benchmark:search
+npm run benchmark:storefront
 ~~~
 
 ## Configuration
