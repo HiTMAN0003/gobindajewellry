@@ -102,9 +102,13 @@ export function unzipStore(buf: Buffer): ZipEntry[] {
   const count = buf.readUInt16LE(eocd + 10);
   let pos = buf.readUInt32LE(eocd + 16);
   const out: ZipEntry[] = [];
+  const seen = new Set<string>();
+  let remaining = 128 * 1024 * 1024;
   for (let i = 0; i < count; i++) {
-    if (buf.toString("binary", pos, pos + 4) !== "PK\u0001\u0002") throw new Error("Backup zip is damaged.");
+    if (buf.toString("binary", pos, pos + 4) !== "PK\u0001\u0002")
+      throw new Error("Backup zip is damaged.");
     const method = buf.readUInt16LE(pos + 10);
+    const crc = buf.readUInt32LE(pos + 16);
     const comp = buf.readUInt32LE(pos + 20);
     const size = buf.readUInt32LE(pos + 24);
     const nameLen = buf.readUInt16LE(pos + 28);
@@ -113,19 +117,25 @@ export function unzipStore(buf: Buffer): ZipEntry[] {
     const localOff = buf.readUInt32LE(pos + 42);
     const name = buf.toString("utf8", pos + 46, pos + 46 + nameLen);
     pos += 46 + nameLen + extraLen + commentLen;
+    if (size > remaining) throw new Error("Backup is too large when extracted.");
+    remaining -= size;
+    if (buf.readUInt32LE(localOff) !== 0x04034b50) throw new Error("Backup zip is damaged.");
     const localNameLen = buf.readUInt16LE(localOff + 26);
     const localExtra = buf.readUInt16LE(localOff + 28);
     const dataStart = localOff + 30 + localNameLen + localExtra;
+    if (dataStart + comp > eocd) throw new Error("Backup zip is incomplete.");
     const raw = buf.subarray(dataStart, dataStart + comp);
     let data: Buffer;
-    if (method === 0) data = Buffer.from(raw);
-    else if (method === 8) data = Buffer.from(inflateRawSync(raw));
+    if (method === 0) data = raw;
+    else if (method === 8) data = inflateRawSync(raw, { maxOutputLength: Math.max(1, size) });
     else throw new Error(`Unsupported zip compression (${method}).`);
-    if (data.length !== size && size !== 0xffffffff) {
-      /* still accept */
-    }
+    if (data.length !== size || crc32(data) !== crc)
+      throw new Error("Backup entry is incomplete or damaged.");
     if (name.endsWith("/")) continue;
-    out.push({ name, data });
+    const normalized = name.replaceAll("\\", "/").replace(/^\.\//, "");
+    if (seen.has(normalized)) throw new Error("Backup contains duplicate file names.");
+    seen.add(normalized);
+    out.push({ name: normalized, data });
   }
   return out;
 }

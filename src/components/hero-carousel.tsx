@@ -1,76 +1,139 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { cn } from "@/lib/utils";
-
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { heroSources } from "@/lib/images";
 export function HeroCarousel({ images }: { images: string[] }) {
   const slides = images.length ? images : ["/images/hero-1.jpg"];
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [touchX, setTouchX] = useState<number | null>(null);
-
-  const go = useCallback((dir: number) => {
-    setIndex((i) => (i + dir + slides.length) % slides.length);
-  }, [slides.length]);
-
+  const [current, setCurrent] = useState(0),
+    [paused, setPaused] = useState(false),
+    [hover, setHover] = useState(false),
+    [visible, setVisible] = useState(true);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const n = slides.length,
+    index = current % n;
+  const go = (step: number) => setCurrent((i) => (i + n + step) % n);
   useEffect(() => {
-    if (paused || slides.length < 3) return;
-    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return;
-    const id = window.setInterval(() => go(1), 6400);
-    return () => window.clearInterval(id);
-  }, [go, paused, slides.length]);
-
-  const pair = slides.length === 1
-    ? [slides[0]]
-    : [slides[index], slides[(index + 1) % slides.length]];
-
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = () => setPaused(reduce.matches);
+    motion();
+    reduce.addEventListener("change", motion);
+    let inView = true;
+    const update = () => setVisible(inView && !document.hidden);
+    document.addEventListener("visibilitychange", update);
+    const observer =
+      "IntersectionObserver" in window
+        ? new IntersectionObserver(([entry]) => {
+            inView = entry.isIntersecting;
+            update();
+          })
+        : null;
+    if (section.current) observer?.observe(section.current);
+    return () => {
+      observer?.disconnect();
+      reduce.removeEventListener("change", motion);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+  useEffect(() => {
+    if (!visible || paused || hover || n < 3) return;
+    const timer = window.setTimeout(() => setCurrent((i) => (i + 1) % n), 6400);
+    return () => window.clearTimeout(timer);
+  }, [current, hover, n, paused, visible]);
   return (
     <section
       id="home"
-      className="relative bg-ink pt-4 md:pt-5"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      className="wrap hero"
+      ref={section}
       aria-roledescription="carousel"
       aria-label="Store gallery"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
     >
-      <div className="wrap">
-        <div
-          className={cn("hero-pair relative", pair.length === 1 && "hero-pair-single")}
-          onTouchStart={(e) => { setTouchX(e.touches[0]?.clientX ?? null); setPaused(true); }}
-          onTouchEnd={(e) => {
-            const start = touchX;
-            setTouchX(null);
-            setPaused(false);
-            if (start == null || slides.length < 2) return;
-            const dx = (e.changedTouches[0]?.clientX ?? start) - start;
-            if (dx > 48) go(-1);
-            else if (dx < -48) go(1);
-          }}
-        >
-          {pair.map((src, i) => (
-            <div key={`${src}-${index}-${i}`} className="hero-tile">
-              <img src={src} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} />
+      <div
+        className={n === 1 ? "hero-pair hero-pair-single" : "hero-pair"}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touch.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchCancel={() => {
+          touch.current = null;
+        }}
+        onTouchEnd={(e) => {
+          const start = touch.current;
+          touch.current = null;
+          if (!start || n < 2) return;
+          const t = e.changedTouches[0],
+            dx = t.clientX - start.x;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(t.clientY - start.y))
+            go(dx > 0 ? -1 : 1);
+        }}
+      >
+        {(n === 1 ? [0] : [index, (index + 1) % n]).map((i) => {
+          const src = slides[i];
+          return (
+            <div key={i + src} className="hero-tile">
+              <img
+                src={src}
+                srcSet={heroSources(src)}
+                sizes={
+                  n === 1 ? "(max-width: 600px) 95vw, 576px" : "(max-width: 1220px) 48vw, 585px"
+                }
+                width="960"
+                height="540"
+                alt=""
+                fetchPriority={i === index ? "high" : "auto"}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.hasAttribute("srcset")) img.removeAttribute("srcset");
+                  else if (!img.src.endsWith("/images/hero-1.jpg")) img.src = "/images/hero-1.jpg";
+                }}
+              />
             </div>
-          ))}
-          {slides.length > 2 ? (
-            <>
-              <button type="button" aria-label="Previous image" onClick={() => go(-1)} className="absolute top-1/2 left-2 z-10 hidden size-11 -translate-y-1/2 place-items-center rounded-full border border-hair bg-ink/70 text-ivory backdrop-blur-sm md:grid">
-                <ChevronLeft className="size-5" />
-              </button>
-              <button type="button" aria-label="Next image" onClick={() => go(1)} className="absolute top-1/2 right-2 z-10 hidden size-11 -translate-y-1/2 place-items-center rounded-full border border-hair bg-ink/70 text-ivory backdrop-blur-sm md:grid">
-                <ChevronRight className="size-5" />
-              </button>
-            </>
-          ) : null}
-        </div>
-        {slides.length > 2 ? (
-          <div className="mt-3 flex justify-center gap-2">
-            {slides.map((_, i) => (
-              <button key={i} type="button" aria-label={`Show image ${i + 1}`} aria-current={i === index} onClick={() => setIndex(i)} className={cn("h-1.5 rounded-full transition-all duration-500 ease-out", i === index ? "w-8 bg-gold" : "w-2.5 bg-ivory/30")} />
-            ))}
-          </div>
-        ) : null}
+          );
+        })}
+        {n > 2 && (
+          <>
+            <button
+              type="button"
+              aria-label="Previous image"
+              onClick={() => go(-1)}
+              className="hero-arrow left-3"
+            >
+              <ChevronLeft className="size-5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next image"
+              onClick={() => go(1)}
+              className="hero-arrow right-3"
+            >
+              <ChevronRight className="size-5" />
+            </button>
+          </>
+        )}
       </div>
+      {n > 2 && (
+        <div className="hero-controls">
+          {slides.map((_, i) => (
+            <button
+              type="button"
+              key={i}
+              aria-label={"Show image " + (i + 1)}
+              aria-current={i === index}
+              onClick={() => setCurrent(i)}
+            >
+              <span />
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label={paused ? "Play slideshow" : "Pause slideshow"}
+            onClick={() => setPaused((value) => !value)}
+          >
+            {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

@@ -7,6 +7,7 @@ export const PRIMARY_SITE_HOSTS = [
   "gobindajewellry.vercel.app",
 ] as const;
 
+export const CANONICAL_STORE_ORIGIN = "https://www.gobindajewels.in";
 export const PRIMARY_SITE_ORIGIN = "https://gobindajewels.in";
 
 export const PRIMARY_SITE_ORIGINS: string[] = PRIMARY_SITE_HOSTS.flatMap((host) => [

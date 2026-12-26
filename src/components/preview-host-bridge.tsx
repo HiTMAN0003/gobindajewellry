@@ -5,21 +5,28 @@
 
 import { useEffect } from "react";
 import { useRouter } from "@tanstack/react-router";
-import {
-  collectRoutePathsFromTree,
-  installPreviewHostBridge,
-} from "@/lib/preview-host-bridge";
-
 export function PreviewHostBridge() {
   const router = useRouter();
 
   useEffect(() => {
-    return installPreviewHostBridge({
-      navigate: (path) => {
-        router.history.push(path);
+    if (window.parent === window) return;
+    let disposed = false,
+      cleanup: (() => void) | undefined;
+    void import("@/lib/preview-host-bridge").then(
+      ({ installPreviewHostBridge, collectRoutePathsFromTree }) => {
+        if (disposed) return;
+        cleanup = installPreviewHostBridge({
+          navigate: (path) => {
+            router.history.push(path);
+          },
+          getRoutePaths: () => collectRoutePathsFromTree(router.routeTree),
+        });
       },
-      getRoutePaths: () => collectRoutePathsFromTree(router.routeTree),
-    });
+    );
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   }, [router]);
 
   return null;

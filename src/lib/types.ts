@@ -25,6 +25,8 @@ export type Jewellery = {
   audiences?: Audience[];
   description: string;
   images: string[];
+  /** Optional public thumbnail, never a replacement for a stored URL. */
+  coverUrl?: string;
   featured: boolean;
   sortOrder: number;
 };

@@ -1,17 +1,15 @@
+import { useModal } from "./use-modal";
+import { Cover } from "./cover";
+import { thumbnailUrl } from "@/lib/images";
+import { pushViewerEntry, readViewerEntry, retreatOverlay } from "@/lib/overlay-history";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { ChevronLeft, ChevronRight, Share2, X } from "lucide-react";
 import { ImageOnlyViewer } from "@/components/image-only-viewer";
-import { shareJewellery } from "@/lib/share-piece";
+import { whatsAppProductUrl } from "@/lib/share-piece";
 import type { Jewellery } from "@/lib/types";
 import { categoriesOf } from "@/lib/types";
 
-
 const SLIDE_MS = 280;
-
-function thumbnailUrl(src: string) {
-  if (!src.startsWith("/api/media/")) return "";
-  return `${src}${src.includes("?") ? "&" : "?"}size=thumb`;
-}
 
 function maxBox() {
   if (typeof window === "undefined") return { maxW: 672, maxH: 520 };
@@ -29,7 +27,9 @@ function fitSize(nw: number, nh: number) {
 }
 
 function reducedMotion() {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 function relatedPieces(item: Jewellery, items: Jewellery[]) {
@@ -37,7 +37,9 @@ function relatedPieces(item: Jewellery, items: Jewellery[]) {
   const primary = cats[0];
   if (!primary) return [];
   const others = items.filter((it) => it.id !== item.id && it.images.length > 0);
-  const same = others.filter((it) => categoriesOf(it).some((name) => name.toLowerCase() === primary));
+  const same = others.filter((it) =>
+    categoriesOf(it).some((name) => name.toLowerCase() === primary),
+  );
   const pool = same.length
     ? same
     : others.filter((it) => categoriesOf(it).some((name) => cats.includes(name.toLowerCase())));
@@ -75,34 +77,31 @@ export function Lightbox({
   const [shift, setShift] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [anim, setAnim] = useState(false);
-  const [imageOnly, setImageOnly] = useState(false);
-  const suppressOpenRef = useRef(false);
-  const scrimRef = useRef<HTMLDivElement>(null);
-
+  const [imageOnly, setImageOnly] = useState(readViewerEntry);
+  const suppressOpenRef = useRef(false),
+    scrimRef = useModal(),
+    timer = useRef<number | undefined>(undefined);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [decoded, setDecoded] = useState<string | null>(null);
+  const original = images[index];
+  const preview = original && ((index === 0 && item.coverUrl) || thumbnailUrl(original));
+  const stockPreview = preview?.startsWith("/images/previews/");
+  function toggleViewer() {
+    if (!n || busyRef.current) return;
+    if (readViewerEntry()) retreatOverlay(1);
+    else {
+      pushViewerEntry();
+      setImageOnly(true);
+    }
+  }
   useEffect(() => {
-    if (!imageOnly) return;
-
-    window.history.pushState(
-      {
-        ...(typeof window.history.state === "object" && window.history.state
-          ? window.history.state
-          : {}),
-        __gobindaImageViewer: true,
-      },
-      "",
-    );
-
-    const handleBack = () => setImageOnly(false);
-    window.addEventListener("popstate", handleBack);
-
+    const sync = () => setImageOnly(readViewerEntry());
+    window.addEventListener("popstate", sync);
     return () => {
-      window.removeEventListener("popstate", handleBack);
-
-      if (window.history.state?.__gobindaImageViewer) {
-        window.history.back();
-      }
+      window.removeEventListener("popstate", sync);
+      window.clearTimeout(timer.current);
     };
-  }, [imageOnly]);
+  }, []);
   const related = useMemo(() => relatedPieces(item, items), [item, items]);
 
   const prev = multi ? (index - 1 + n) % n : 0;
@@ -115,21 +114,8 @@ export function Lightbox({
   }, []);
 
   useEffect(() => {
-    naturals.current = images.map(() => ({ w: 0, h: 0 }));
-    shiftRef.current = 0;
-    setShift(0);
-    setAnim(false);
-    setDragging(false);
-    busyRef.current = false;
-    setFrame(fitSize(0, 0));
-    scrimRef.current?.scrollTo({ top: 0 });
-  }, [item.id]);
-
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (imageOnly || e.defaultPrevented) return;
       if (e.key === "ArrowLeft") goRef.current(-1);
       if (e.key === "ArrowRight") goRef.current(1);
     };
@@ -137,11 +123,10 @@ export function Lightbox({
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
     };
-  }, [onClose, applyFit]);
+  }, [imageOnly, applyFit]);
 
   function remember(i: number, img: HTMLImageElement) {
     naturals.current[i] = { w: img.naturalWidth, h: img.naturalHeight };
@@ -176,7 +161,7 @@ export function Lightbox({
     setAnim(true);
     moveShift(-dir * w);
     applyFit(dest);
-    window.setTimeout(() => {
+    timer.current = window.setTimeout(() => {
       setAnim(false);
       moveShift(0);
       onIndex(dest);
@@ -206,7 +191,8 @@ export function Lightbox({
   }
 
   function onPointerUp(e: PointerEvent<HTMLDivElement>) {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId);
     if (!dragging) return;
     setDragging(false);
     const dx = shiftRef.current;
@@ -237,97 +223,186 @@ export function Lightbox({
   });
 
   return (
-    <div ref={scrimRef} className="lightbox-scrim fixed inset-0 z-overlay overflow-y-auto bg-ink/95" onClick={onClose} role="dialog" aria-modal="true" aria-label={item.name}>
-      <button type="button" aria-label="Close" onClick={onClose} className="fixed top-5 right-5 z-20 grid size-11 place-items-center text-ivory"><X className="size-7" /></button>
+    <dialog
+      ref={scrimRef}
+      className="fullscreen lightbox-scrim"
+      onClick={onClose}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!imageOnly) onClose();
+      }}
+      aria-label={item.name}
+    >
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        className="close-photo rounded-full bg-panel shadow-sm fixed right-4 z-20 grid size-11 place-items-center text-ivory"
+      >
+        <X className="size-7" />
+      </button>
       <div className="flex min-h-full flex-col">
-      <div className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center px-5 py-16 text-center" onClick={(e) => e.stopPropagation()}>
-        <div className="relative max-w-full">
-          {multi ? (
-            <>
-              <button type="button" aria-label="Previous photo" className="absolute top-1/2 left-2 z-20 grid h-14 w-11 -translate-y-1/2 place-items-center rounded-full border border-hair bg-ink/70 text-ivory" onClick={() => goRef.current(-1)}>
-                <ChevronLeft className="size-7" />
-              </button>
-              <button type="button" aria-label="Next photo" className="absolute top-1/2 right-2 z-20 grid h-14 w-11 -translate-y-1/2 place-items-center rounded-full border border-hair bg-ink/70 text-ivory" onClick={() => goRef.current(1)}>
-                <ChevronRight className="size-7" />
-              </button>
-            </>
-          ) : null}
-          <div
-            className="surface lightbox-frame"
-            style={{
-              width: shown.w,
-              height: shown.h,
-              transition: dragging ? "none" : `width ${SLIDE_MS}ms var(--ease-out), height ${SLIDE_MS}ms var(--ease-out)`,
-            }}
-            onClick={() => {
-              if (suppressOpenRef.current) {
-                suppressOpenRef.current = false;
-                return;
-              }
-              setImageOnly(true);
-            }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            aria-roledescription={multi ? "carousel" : undefined}
-            aria-label={multi ? `${item.name} photos` : undefined}
-          >
+        <div
+          className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center px-5 py-16 text-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="relative max-w-full">
             {multi ? (
               <>
-                <img key="prev" src={thumbnailUrl(images[prev]) || images[prev]} alt="" draggable={false} onLoad={(e) => remember(prev, e.currentTarget)} style={slide(-1)} />
-                <img key="cur-thumb" src={thumbnailUrl(images[index]) || images[index]} alt="" aria-hidden="true" draggable={false} decoding="async" onLoad={(e) => remember(index, e.currentTarget)} style={slide(0)} />
-                <img key="cur" src={images[index]} alt={item.name} draggable={false} loading="eager" fetchPriority="high" decoding="async" onLoad={(e) => { remember(index, e.currentTarget); e.currentTarget.style.opacity = "1"; }} style={{ ...slide(0), opacity: 0, transition: "opacity 180ms ease" }} />
-                <img key="next" src={thumbnailUrl(images[next]) || images[next]} alt="" draggable={false} onLoad={(e) => remember(next, e.currentTarget)} style={slide(1)} />
-              </>
-            ) : images[0] ? (
-              <>
-                <img src={thumbnailUrl(images[0]) || images[0]} alt="" aria-hidden="true" draggable={false} onLoad={(e) => remember(0, e.currentTarget)} />
-                <img src={images[0]} alt={item.name} draggable={false} onLoad={(e) => { remember(0, e.currentTarget); e.currentTarget.style.opacity = "1"; }} style={{ opacity: 0, transition: "opacity 180ms ease" }} />
+                <button
+                  type="button"
+                  aria-label="Previous photo"
+                  className="absolute top-1/2 left-2 z-20 grid h-14 w-11 -translate-y-1/2 place-items-center rounded-full border border-hair bg-ink/70 text-ivory"
+                  onClick={() => goRef.current(-1)}
+                >
+                  <ChevronLeft className="size-7" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next photo"
+                  className="absolute top-1/2 right-2 z-20 grid h-14 w-11 -translate-y-1/2 place-items-center rounded-full border border-hair bg-ink/70 text-ivory"
+                  onClick={() => goRef.current(1)}
+                >
+                  <ChevronRight className="size-7" />
+                </button>
               </>
             ) : null}
-          </div>
-        </div>
-        {multi ? <p className="mt-2 text-[0.65rem] tracking-label text-gold">{index + 1} / {n}</p> : null}
-        <h3 className="font-display mt-2 text-xl">{item.name}</h3>
-        <p className="mt-0.5 text-[0.68rem] tracking-wide text-ivory-dim">{item.metal === "gold" ? "Gold" : "Silver"} · {categoriesOf(item).join(" · ")}</p>
-        {item.description ? <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-ivory-dim">{item.description}</p> : null}
-        <button
-          type="button"
-          className="btn btn-outline mt-3 min-h-9 px-4 text-[0.62rem]"
-          onClick={() => shareJewellery(item, index)}
-        >
-          <Share2 className="size-3.5" aria-hidden="true" />
-          Share
-        </button>
-        {related.length ? (
-          <section className="mt-5 w-full" aria-label="You may also like">
-            <h4 className="font-display text-lg text-ivory">You May Also Like</h4>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              {related.map((piece) => (
-                <button
-                  key={piece.id}
-                  type="button"
-                  className="text-left"
-                  onClick={() => onPick?.(piece)}
-                >
-                  <span className="also-photo">
-                    <img
-  src={piece.images[0]?.startsWith("/api/media/")
-    ? `${piece.images[0]}${piece.images[0].includes("?") ? "&" : "?"}size=thumb`
-    : piece.images[0]}
-  alt=""
-  loading="lazy"
-  decoding="async"
-/>
-                  </span>
-                  <span className="mt-2 block font-display text-[0.95rem] leading-snug text-ivory">{piece.name}</span>
-                </button>
-              ))}
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="View full size"
+              aria-disabled={!n}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  toggleViewer();
+                }
+              }}
+              className="surface lightbox-frame"
+              style={{
+                width: shown.w,
+                height: shown.h,
+                transition: dragging
+                  ? "none"
+                  : `width ${SLIDE_MS}ms var(--ease-out), height ${SLIDE_MS}ms var(--ease-out)`,
+              }}
+              onClick={() => {
+                if (suppressOpenRef.current) {
+                  suppressOpenRef.current = false;
+                  return;
+                }
+                toggleViewer();
+              }}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={() => {
+                setDragging(false);
+                moveShift(0);
+              }}
+            >
+              {multi && (
+                <img
+                  key={"prev" + images[prev]}
+                  src={thumbnailUrl(images[prev])}
+                  alt=""
+                  draggable={false}
+                  onLoad={(e) => remember(prev, e.currentTarget)}
+                  style={slide(-1)}
+                />
+              )}
+              {preview && preview !== original && decoded !== original && (
+                <img
+                  key={"thumb" + index}
+                  src={preview}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  decoding="async"
+                  onLoad={(e) => {
+                    if (!stockPreview) remember(index, e.currentTarget);
+                  }}
+                  style={{ ...slide(0), objectFit: stockPreview ? "cover" : "contain" }}
+                />
+              )}
+              {original && failed !== original ? (
+                <img
+                  key={original}
+                  src={original}
+                  alt={item.name}
+                  draggable={false}
+                  fetchPriority="high"
+                  decoding="async"
+                  onError={() => setFailed(original)}
+                  onLoad={async (e) => {
+                    const image = e.currentTarget;
+                    remember(index, image);
+                    if (image.decode) await image.decode().catch(() => undefined);
+                    if (image.isConnected) setDecoded(original);
+                  }}
+                  style={slide(0)}
+                />
+              ) : (
+                <span className="relative rounded bg-ink p-2">Photo unavailable</span>
+              )}
+              {multi && (
+                <img
+                  key={"next" + images[next]}
+                  src={thumbnailUrl(images[next])}
+                  alt=""
+                  draggable={false}
+                  onLoad={(e) => remember(next, e.currentTarget)}
+                  style={slide(1)}
+                />
+              )}
             </div>
-          </section>
-        ) : null}
-      </div>
+          </div>
+          {multi ? (
+            <p className="mt-2 text-[0.65rem] tracking-label text-gold">
+              {index + 1} / {n}
+            </p>
+          ) : null}
+          <h3 className="font-display mt-2 text-xl">{item.name}</h3>
+          <p className="mt-0.5 text-[0.68rem] tracking-wide text-ivory-dim">
+            {item.metal === "gold" ? "Gold" : "Silver"} · {categoriesOf(item).join(" · ")}
+          </p>
+          {item.description ? (
+            <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-ivory-dim">
+              {item.description}
+            </p>
+          ) : null}
+          <a
+            href={whatsAppProductUrl(item, index)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-gold mt-4"
+          >
+            <Share2 className="size-4" aria-hidden="true" />
+            Share on WhatsApp
+          </a>
+          {related.length ? (
+            <section className="mt-5 w-full" aria-label="You may also like">
+              <h4 className="font-display text-lg text-ivory">You May Also Like</h4>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {related.map((piece) => (
+                  <button
+                    key={piece.id}
+                    type="button"
+                    className="text-left"
+                    onClick={() => onPick?.(piece)}
+                  >
+                    <span className="also-photo">
+                      <Cover item={piece} />{" "}
+                    </span>
+                    <span className="mt-2 block font-display text-[0.95rem] leading-snug text-ivory">
+                      {piece.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </div>
       </div>
       {imageOnly ? (
         <ImageOnlyViewer
@@ -335,9 +410,9 @@ export function Lightbox({
           index={index}
           name={item.name}
           onIndex={onIndex}
-          onClose={() => setImageOnly(false)}
+          onClose={toggleViewer}
         />
       ) : null}
-    </div>
+    </dialog>
   );
 }

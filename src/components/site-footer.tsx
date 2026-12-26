@@ -4,7 +4,6 @@ import {
   STORE_ADDRESS_LINES,
   STORE_HOURS,
   STORE_HOURS_NOTE,
-  STORE_PHONE_DISPLAY,
   STORE_REGION,
   TEL_URL,
   WHATSAPP_URL,
@@ -57,8 +56,8 @@ export function SiteFooter() {
                   <Phone className="size-4" aria-hidden="true" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[0.62rem] tracking-[0.16em] text-gold uppercase">Call us</span>
-                  <span className="mt-0.5 block text-sm text-ivory">{STORE_PHONE_DISPLAY}</span>
+                  <span className="block text-[0.62rem] tracking-[0.16em] text-gold uppercase">Phone</span>
+                  <span className="mt-0.5 block text-sm text-ivory">Call the store</span>
                 </span>
               </a>
               <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3.5 text-left transition-colors duration-300 hover:text-gold-light">
