@@ -542,7 +542,8 @@
   border:0;
 }
 .jewel-search { max-width:28rem; }
-.jewel-search:focus-within { z-index:41; outline:2px solid var(--color-gold); outline-offset:2px; }
+.jewel-search:focus-within { z-index:41; outline:2px solid var(--orange); outline-offset:0; }
+.jewel-search input:focus { outline:none; }
 .jewel-search-mark,.jewel-search-go { color:var(--color-gold); background:transparent; }
 .jewel-search input::placeholder { color:var(--color-ivory-dim); }
 .jewel-search-go { width:44px; height:44px; }
